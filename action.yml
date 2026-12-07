@@ -1,0 +1,22 @@
+name: pylock-provenance
+description: Checks every PyPI file in a uv.lock or pylock.toml for a verified attestation, and fails when a package lost its attestation or changed publisher
+branding:
+  icon: shield
+  color: green
+inputs:
+  lock:
+    description: Path to uv.lock or pylock.toml
+    default: uv.lock
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --omit=dev --no-audit --no-fund
+    - shell: bash
+      env:
+        LOCK: ${{ inputs.lock }}
+      run: node "$GITHUB_ACTION_PATH/src/cli.ts" "$LOCK"

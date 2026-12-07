@@ -41,8 +41,14 @@ For each package from `https://pypi.org/simple` in the lock:
 | `none` | no | never attested |
 | `ok` | no | every locked file attested by the same publisher as before |
 
-Packages from other indexes, git, paths or editable installs are listed as skipped. Exit 1 if anything
-failed, 2 if the lock couldn't be read; `--json` prints everything.
+If no locked file of a release is attested but another file of the same release is, that's `partial`
+too: a stolen token can add one unattested wheel to an attested release, and a lock may pin only that.
+GitHub identities are read from the certificate's Build Config URI, so a publish job that calls a
+shared reusable workflow still matches.
+
+Packages from other indexes, git, paths or editable installs, and entries with no version or no files,
+are listed as skipped; skipping never fails the run. Exit 1 if anything failed, 2 if the lock couldn't
+be read or PyPI couldn't be reached after retries (nothing is printed then); `--json` prints everything.
 
 ## Use it
 
@@ -100,7 +106,11 @@ that was attested and uploaded earlier.
 - **`none` is most of PyPI.** A never-attested package can be fine; this tool has nothing to say
   about it.
 - **The baseline is unverified and short.** Five earlier releases, publishers as PyPI reports them.
-  A project whose last five releases were all made by an attacker looks consistent.
+  A project whose last five releases were all made by an attacker looks consistent, and `lost`
+  turns into `none` once five releases in a row have no attestation (watchfiles is one release away).
+- **A package moved to another index is skipped, not failed.** Read the skipped list in a review.
+- **`pylock.toml`'s `attestation-identities` isn't read yet.** The lock can name the expected publisher
+  itself; this tool compares with PyPI's history instead.
 - **It trusts PyPI for the file list.** It checks the lock against PyPI, not PyPI against itself.
 - **Other publisher kinds** (ActiveState, for example) come out `invalid`, because their identity
   isn't checked yet.
@@ -115,7 +125,7 @@ to its own history, as a CI check. The same check for Rust crates is
 
 ## Checked
 
-20 tests: the lock readers on both formats, attestation checks on a recorded urllib3 attestation
+27 tests: the lock readers on both formats, attestation checks on a recorded urllib3 attestation
 (another file's hash, another repository, another workflow, a failing signature), the statuses, and
 history from a fake index. CI also runs the action against the real PyPI and Sigstore.
 

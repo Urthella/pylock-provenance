@@ -38,3 +38,41 @@ test("a file without a sha256 is an error, not a silent pass", () => {
   const bad = fixture("uv.lock").replace('hash = "sha256:e6b0', 'hash = "md5:e6b0');
   assert.throws(() => readLock(bad, "uv.lock"), /urllib3 2\.5\.0: urllib3-2\.5\.0-py3-none-any\.whl has no sha256/);
 });
+
+test("Windows paths work", () => {
+  assert.equal(readLock(fixture("uv.lock"), String.raw`C:\work\uv.lock`).packages.length, 1);
+});
+
+test("pylock.toml: no index but files on PyPI's host is PyPI; local files, no version or no files are skipped", () => {
+  const text = `lock-version = "1.0"
+created-by = "test"
+[[packages]]
+name = "urllib3"
+version = "2.5.0"
+[[packages.wheels]]
+url = "https://files.pythonhosted.org/packages/a7/c2/x/urllib3-2.5.0-py3-none-any.whl"
+hashes = { sha256 = "E6B01673C0FA6A13E374B50871808EB3BF7046C4B125B216F6BF1CC604CFF0DC" }
+[[packages]]
+name = "vendored"
+version = "1.0"
+[[packages.wheels]]
+path = "./wheels/vendored-1.0-py3-none-any.whl"
+hashes = { sha256 = "${"a".repeat(64)}" }
+[[packages]]
+name = "noversion"
+index = "https://pypi.org/simple"
+[[packages]]
+name = "nofiles"
+version = "1.0"
+index = "https://pypi.org/simple"
+marker = "sys_platform == 'win32'"
+`;
+  const lock = readLock(text, "pylock.toml");
+  assert.deepEqual(lock.packages.map((p) => p.name), ["urllib3"]);
+  assert.equal(lock.packages[0].files[0].sha256, urllib3.files[1].sha256);
+  assert.deepEqual(lock.skipped, [
+    { name: "vendored", reason: "not from PyPI (local file)" },
+    { name: "noversion", reason: "no version in the lock" },
+    { name: "nofiles", reason: "no files in the lock" },
+  ]);
+});

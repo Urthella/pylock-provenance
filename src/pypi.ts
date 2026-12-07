@@ -49,5 +49,23 @@ export const pypi: Pypi = {
 /** Sigstore's own verifier: certificate chain to Fulcio's root, the Rekor entry, and the signature. */
 export const sigstore: Verifier = async (bundle) => {
   const signer = await verify(bundle as Parameters<typeof verify>[0]);
-  return { san: signer.identity?.subjectAlternativeName ?? "", issuer: signer.identity?.extensions?.issuer ?? "" };
+  const config = signer.identity?.oids?.find((o) => o.oid?.id.join(".") === "1.3.6.1.4.1.57264.1.18")?.value;
+  return {
+    san: signer.identity?.subjectAlternativeName ?? "",
+    issuer: signer.identity?.extensions?.issuer ?? "",
+    buildConfig: config ? derString(Buffer.from(config)) : undefined,
+  };
 };
+
+/** The text of a DER UTF8String, which is how Fulcio stores its extensions. */
+export function derString(der: Buffer): string {
+  if (der[0] !== 0x0c) throw new Error("certificate extension is not a UTF8String");
+  let len = der[1];
+  let start = 2;
+  if (len & 0x80) {
+    const n = len & 0x7f;
+    len = der.subarray(2, 2 + n).reduce((a, b) => a * 256 + b, 0);
+    start = 2 + n;
+  }
+  return der.subarray(start, start + len).toString("utf8");
+}

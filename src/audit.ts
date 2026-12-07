@@ -1,4 +1,4 @@
-import { classify, publisherName, type FileResult, type Provenance, type Status } from "./check.ts";
+import { classify, publisherName, sameFile, type FileResult, type Provenance, type Status } from "./check.ts";
 import type { Lock, LockedFile } from "./lock.ts";
 
 export type IndexFile = { filename: string; sha256: string; uploaded: string };
@@ -29,7 +29,7 @@ export async function audit(lock: Lock, { pypi, check, concurrency = 8 }: { pypi
     while (next < lock.packages.length) {
       const i = next++;
       const p = lock.packages[i];
-      const { status, detail } = await one(p.name, p.version, p.files, pypi, check);
+      const { status, detail } = await checkRelease(p.name, p.version, p.files, pypi, check);
       results[i] = { name: p.name, version: p.version, status, detail, files: p.files.length };
     }
   };
@@ -37,14 +37,22 @@ export async function audit(lock: Lock, { pypi, check, concurrency = 8 }: { pypi
   return { results, skipped: lock.skipped };
 }
 
-async function one(name: string, version: string, files: LockedFile[], pypi: Pypi, check: Check) {
+async function checkRelease(name: string, version: string, files: LockedFile[], pypi: Pypi, check: Check) {
   const releases = await pypi.project(name);
   const listed = releases[version];
   if (!listed?.length) return { status: "invalid" as const, detail: `PyPI has no release ${version}` };
   for (const f of files)
-    if (!listed.some((l) => l.sha256 === f.sha256)) return { status: "invalid" as const, detail: `${f.filename}: PyPI has no file with this sha256 in ${name} ${version}` };
+    if (!listed.some((l) => l.sha256 === f.sha256 && sameFile(l.filename, f.filename)))
+      return { status: "invalid" as const, detail: `${f.filename}: PyPI has no file with this sha256 in ${name} ${version}` };
 
   const results = await Promise.all(files.map(async (f) => check(await pypi.provenance(name, version, f.filename), f)));
+
+  // A stolen token can add one unattested file to an attested release; a lock that pins only that file would otherwise look never attested.
+  if (!results.some((r) => r.state !== "none")) {
+    const sibling = listed.find((l) => !files.some((f) => f.sha256 === l.sha256));
+    const p = sibling && (await pypi.provenance(name, version, sibling.filename))?.attestation_bundles.find((b) => b.attestations.length)?.publisher;
+    if (p) return { status: "partial" as const, detail: `the locked files have no attestation, other files of this release are attested by ${publisherName(p)}` };
+  }
 
   const first = (fs: IndexFile[]) => fs.map((f) => f.uploaded).sort()[0];
   const lockedAt = first(listed);

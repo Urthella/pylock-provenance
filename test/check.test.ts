@@ -82,3 +82,26 @@ test("wheel names match when only the order of compressed tags differs (seen on 
   assert.equal((await checkFile(name("urllib3-2.5.0-py3-none-manylinux2014_x86_64.whl"), locked, good)).state, "invalid");
   assert.equal((await checkFile(name("urllib3-2.5.1-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl"), locked, good)).state, "invalid");
 });
+
+test("a reusable workflow is judged by the certificate's Build Config URI, not its SAN", async () => {
+  const reusable: Verifier = async () => ({
+    san: "https://github.com/shared/workflows/.github/workflows/pypi.yml@refs/heads/main",
+    issuer: "https://token.actions.githubusercontent.com",
+    buildConfig: "https://github.com/urllib3/urllib3/.github/workflows/publish.yml@refs/tags/2.5.0",
+  });
+  assert.equal((await checkFile(provenance, wheel, reusable)).state, "attested");
+  const other: Verifier = async () => ({ ...(await reusable({})), buildConfig: "https://github.com/evil/urllib3/.github/workflows/publish.yml@refs/tags/2.5.0" });
+  assert.equal((await checkFile(provenance, wheel, other)).state, "invalid");
+});
+
+test("classify: publisher names differing only in case are the same publisher", () => {
+  assert.equal(classify([f("attested", "GitHub Urllib3/urllib3 publish.yml")], [{ version: "2.4.0", publisher: GH }]).status, "ok");
+});
+
+test("derString reads short and long DER lengths", async () => {
+  const { derString } = await import("../src/pypi.ts");
+  assert.equal(derString(Buffer.from([0x0c, 2, 0x68, 0x69])), "hi");
+  const long = "x".repeat(200);
+  assert.equal(derString(Buffer.concat([Buffer.from([0x0c, 0x81, 200]), Buffer.from(long)])), long);
+  assert.throws(() => derString(Buffer.from([0x04, 1, 0])), /not a UTF8String/);
+});

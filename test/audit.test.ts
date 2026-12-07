@@ -69,3 +69,19 @@ test("a newer series uploaded earlier isn't the baseline (sqlalchemy 2.1.0b3 bef
   const locked = { packages: [{ name: "pkg", version: "2.0.52", files: [{ filename: "pkg-2.0.52.tar.gz", sha256: sha("c") }] }], skipped: [] };
   assert.equal((await audit(locked, { pypi, check })).results[0].status, "none");
 });
+
+test("locking only an unattested file of an attested release is 'partial'", async () => {
+  const files = { "pkg-3.0-py3-none-any.whl": sha("c"), "pkg-3.0-cp312-win_amd64.whl": sha("f") };
+  const pypi = index({ "3.0/pkg-3.0-py3-none-any.whl": gh("me/pkg") }, files);
+  const only = { ...lock, packages: [{ name: "pkg", version: "3.0", files: [{ filename: "pkg-3.0-cp312-win_amd64.whl", sha256: sha("f") }] }] };
+  const [r] = (await audit(only, { pypi, check })).results;
+  assert.equal(r.status, "partial");
+  assert.match(r.detail, /other files of this release are attested by GitHub me\/pkg/);
+});
+
+test("a locked hash must belong to that file name, not just to the release", async () => {
+  const files = { "pkg-3.0-py3-none-any.whl": sha("c"), "pkg-3.0.tar.gz": sha("f") };
+  const pypi = index({}, files);
+  const swapped = { ...lock, packages: [{ name: "pkg", version: "3.0", files: [{ filename: "pkg-3.0.tar.gz", sha256: sha("c") }] }] };
+  assert.equal((await audit(swapped, { pypi, check })).results[0].status, "invalid");
+});

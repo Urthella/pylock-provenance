@@ -1,0 +1,23 @@
+{
+  "name": "pylock-provenance",
+  "version": "0.1.0",
+  "description": "Checks every PyPI file in a uv.lock or pylock.toml for a verified attestation, and flags packages that lost theirs or changed publisher",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "sigstore": "^5.0.1",
+    "smol-toml": "^1.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2"
+  }
+}
